@@ -1,0 +1,20 @@
+name = "status-page"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# account id is not committed — set CLOUDFLARE_ACCOUNT_ID in the environment.
+
+[[kv_namespaces]]
+binding = "STATUS"
+id = "<kv-namespace-id>"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# [[routes]]
+# pattern = "status.example.com/*"
+# zone_id = "<zone-id>"
+
+[observability]
+enabled = true
