@@ -7,7 +7,7 @@ Self-hosted status page: one Cloudflare Worker file (`worker.js`) with KV-backed
 - Verify syntax: `node --check worker.js` (the only automated check).
 - First-time setup: `npx wrangler kv namespace create STATUS`, put the id in `wrangler.toml`, then `npx wrangler secret put ADMIN_KEY`.
 - Dev: `npx wrangler dev` → http://localhost:8787; add `--remote` to use the real KV namespace. `/admin` needs `ADMIN_KEY` in `.dev.vars` locally. There is **no `.gitignore`**, so add one before creating `.dev.vars` or `.wrangler/`.
-- Deploy: `npx wrangler deploy` with `CLOUDFLARE_ACCOUNT_ID` and wrangler auth. Pushing to `main` also deploys via `.github/workflows/deploy.yml`; there is no staging.
+- Deploy: `npx wrangler deploy` with `CLOUDFLARE_ACCOUNT_ID` and wrangler auth. Pushing to `main` also deploys via `.github/workflows/deploy.yml` (no staging); the workflow needs repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which are currently unset, so its deploy job fails.
 - One-target check: the test button in `/admin` (`POST /admin/test` with JSON `{id}`). `POST /api/check` with the session cookie forces a full run.
 
 ## Architecture
