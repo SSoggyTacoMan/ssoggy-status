@@ -870,7 +870,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid color-mix(in srgb,var(
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .check{display:flex;align-items:center;gap:6px;font:10px/1 var(--mono);color:var(--faint);margin-top:8px}
 .filter{margin-bottom:14px}
-.empty{padding:20px;text-align:center;color:var(--faint);font:11px/1.6 var(--mono)}
+.empty-state{padding:20px;text-align:center;color:var(--faint);font:11px/1.6 var(--mono)}
 .err{color:var(--bad)}
 .login{max-width:320px;margin:14vh auto 0}
 .login .field{margin:10px 0}

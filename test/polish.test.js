@@ -87,6 +87,9 @@ test("CSS keeps dark mode, reduced motion, focus styles and responsive breakpoin
   assert.ok(CSS.includes("@media (max-width:380px)"));
   assert.ok(CSS.includes(":focus-visible"));
   assert.ok(CSS.includes(".skip:focus"));
+  // Regression: a bare `.empty` rule once added 20px padding to .sw.empty and .beat.empty.
+  assert.equal(/(^|\n)\.empty\s*\{/.test(CSS), false);
+  assert.ok(CSS.includes(".sw.empty{height:4px;background:var(--empty)}"));
 });
 
 test("JSON payload carries the same summary as the page", () => {
