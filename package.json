@@ -1,0 +1,12 @@
+{
+  "name": "ssoggy-status",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted status page on a single Cloudflare Worker",
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check worker.js && node --check lib.js",
+    "test": "node --test"
+  }
+}
