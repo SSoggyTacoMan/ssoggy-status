@@ -25,6 +25,9 @@ export const SESSION_TTL = 604800; // seconds
 export const LOGIN_MAX = 10;
 export const LOGIN_WINDOW = 900; // seconds
 export const NOTICE_LEVELS = ["info", "warn", "down"];
+export const KV_FREE_WRITES_PER_DAY = 1000;
+// Keep in sync with `crons` in wrangler.toml (enforced by the test suite).
+export const CRON_SCHEDULE = "*/5 * * * *";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -158,6 +161,111 @@ export function record(state, r) {
     last: r,
   };
   return state;
+}
+
+// Apply one run of results to the stored state: trims each target to the last
+// HISTORY samples and sets `updated`. Callers persist the returned object in a
+// single KV put for the whole run.
+export function mergeRunIntoState(state, results, at) {
+  const s = state && typeof state === "object" && !Array.isArray(state) ? state : {};
+  for (const r of results || []) record(s, r);
+  s.updated = at;
+  return s;
+}
+
+export function migrateState(old) {
+  const migrated = { updated: old && old.updated };
+  if (!old || typeof old !== "object") return migrated;
+  for (const [k, v] of Object.entries(old)) {
+    if (k === "updated") continue;
+    if (!v || typeof v !== "object") continue;
+    migrated[k] = { history: normHistory(v.history), total: v.total || 0, up: v.up || 0, last: v.last || null };
+  }
+  return migrated;
+}
+
+/* ------------------------------- kv write budget ------------------------------- */
+
+function cronFieldValues(field, max) {
+  const out = new Set();
+  for (const part of String(field).split(",")) {
+    const p = part.trim();
+    if (!p) return null;
+    const hasStep = p.includes("/");
+    const [rangePart, stepPart] = p.split("/");
+    let step = 1;
+    if (hasStep) {
+      if (!/^\d+$/.test(stepPart || "") || Number(stepPart) < 1) return null;
+      step = Number(stepPart);
+    }
+    let lo = 0;
+    let hi = max - 1;
+    if (rangePart === "*") {
+      // keep full range
+    } else if (/^\d+$/.test(rangePart)) {
+      const n = Number(rangePart);
+      if (n >= max) return null;
+      lo = n;
+      hi = hasStep ? max - 1 : n;
+    } else if (/^\d+-\d+$/.test(rangePart)) {
+      const [a, b] = rangePart.split("-").map(Number);
+      if (a > b || b >= max) return null;
+      lo = a;
+      hi = b;
+    } else {
+      return null;
+    }
+    for (let v = lo; v <= hi; v += step) out.add(v);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+// Runs per day for a 5-field cron expression (minute hour dom month dow).
+// Day/month/weekday restrictions only reduce the number of runs, so the
+// minute×hour product is a safe upper bound for the write-budget check.
+export function cronRunsPerDay(expr) {
+  if (typeof expr !== "string") return null;
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [min, hour, dom, mon, dow] = parts;
+  const mins = cronFieldValues(min, 60);
+  const hours = cronFieldValues(hour, 24);
+  if (!mins || !hours || !mins.length || !hours.length) return null;
+  if (dom !== "*" && !cronFieldValues(dom, 32)) return null;
+  if (mon !== "*" && !cronFieldValues(mon, 13)) return null;
+  if (dow !== "*" && !cronFieldValues(dow, 7)) return null;
+  return mins.length * hours.length;
+}
+
+export function kvWriteBudget(expr, { writesPerRun = 1, budget = KV_FREE_WRITES_PER_DAY } = {}) {
+  const runsPerDay = cronRunsPerDay(expr);
+  if (runsPerDay == null) {
+    return {
+      ok: false,
+      parsed: false,
+      expr,
+      runsPerDay: null,
+      writesPerDay: null,
+      budget,
+      intervalMinutes: null,
+      message: `Could not parse cron schedule "${expr}". Keep the cron at 5 minutes or slower and verify KV writes stay under ${budget}/day.`,
+    };
+  }
+  const writesPerDay = runsPerDay * writesPerRun;
+  const intervalMinutes = 1440 / runsPerDay;
+  const ok = writesPerDay <= budget;
+  return {
+    ok,
+    parsed: true,
+    expr,
+    runsPerDay,
+    writesPerDay,
+    budget,
+    intervalMinutes,
+    message: ok
+      ? ""
+      : `Cron schedule "${expr}" needs about ${writesPerDay} KV writes/day (${runsPerDay} runs × ${writesPerRun}), above the free tier budget of ${budget}/day. Use a slower cron (5 minutes = 288/day) or move state to a Durable Object.`,
+  };
 }
 
 export function effective(t, copy) {
@@ -860,6 +968,11 @@ function configNoticePage(configErrors) {
   return `<div class="notice warn" role="status"><span>Configuration warning: ${configErrors.length} problem(s) in worker.js TARGETS/GROUPS — invalid entries are hidden. Check <code>/admin</code> or the logs.</span></div>`;
 }
 
+function budgetNotice(budgetWarning) {
+  if (!budgetWarning) return "";
+  return `<div class="notice down" role="alert"><span><b>KV write budget warning:</b> ${esc(budgetWarning)}</span></div>`;
+}
+
 export function renderPage({
   state,
   live,
@@ -869,6 +982,7 @@ export function renderPage({
   targets,
   groups,
   configErrors = [],
+  budgetWarning = "",
   updatedAt,
   stale = false,
   now = Date.now(),
@@ -906,9 +1020,10 @@ ${head("status", nonce, "Live status for everything I host.")}
     </div>
   </div>
 
+  ${budgetNotice(budgetWarning)}
   ${configNoticePage(configErrors)}
   ${hasNotice ? `<div class="notice ${esc(nv.level)}"><span>${esc(nv.text)}</span></div>` : ""}
-  ${stale ? `<div class="notice warn" role="status"><span>Showing the last saved data — it may be out of date while checks are restarted or KV is unavailable.</span></div>` : ""}
+  ${stale ? `<div class="notice warn" role="status"><span>Stale: saved history is missing, out of date, or KV is unavailable. Showing the last good data and live check results where available.</span></div>` : ""}
 
   <div class="banner ${b.cls}" id="banner">
     <i aria-hidden="true"></i>
@@ -1101,7 +1216,7 @@ ${head("status · sign in", nonce, "Admin sign in.")}
 </html>`;
 }
 
-export function renderAdmin({ copy, notice, nonce, saved, targets, groups, configErrors = [] }) {
+export function renderAdmin({ copy, notice, nonce, saved, targets, groups, configErrors = [], budgetWarning = "" }) {
   const cp = copy && typeof copy === "object" ? copy : {};
   const nv = noticeView(notice);
   const blocks = (groups || [])
@@ -1165,6 +1280,7 @@ ${head("status · copy", nonce, "Copy editor.")}
     <form method="post" action="/admin/logout"><button class="btn ghost" type="submit">sign out</button></form>
   </div>
 
+  ${budgetNotice(budgetWarning)}
   ${warnings}
   <form id="form" method="post" action="/admin/save">
     <section class="group">

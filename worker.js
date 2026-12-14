@@ -15,12 +15,15 @@ import {
   LOGIN_MAX,
   LOGIN_WINDOW,
   NOTICE_LEVELS,
+  CRON_SCHEDULE,
+  kvWriteBudget,
   safeEqualSecret,
   signSession,
   verifySession,
   parseCookies,
-  normHistory,
   record,
+  mergeRunIntoState,
+  migrateState,
   validateConfig,
   redirectDecision,
   shortErr,
@@ -71,37 +74,98 @@ const ACTIVE_TARGETS = CONFIG.validTargets;
 const CONFIG_ERRORS = CONFIG.errors;
 if (CONFIG_ERRORS.length) console.warn("status: invalid TARGETS/GROUPS entries ignored: " + CONFIG_ERRORS.join("; "));
 
-// GET requests never write KV: when the stored state is old they run checks
-// in memory and return the live results without persisting them.
-const REFRESH_AFTER_MS = 180_000;
+// The Worker cannot read wrangler.toml at runtime, so CRON_SCHEDULE mirrors
+// the cron trigger (a test asserts they match) and the budget warning is shown
+// loudly on the page and in /admin when the interval would exceed the free KV
+// write budget.
+const KV_BUDGET = kvWriteBudget(CRON_SCHEDULE);
+if (KV_BUDGET.message) console.warn("status: " + KV_BUDGET.message);
+const CRON_MINUTES = KV_BUDGET.intervalMinutes || 5;
+// Stored history older than two cron intervals is reported as stale, and GET
+// handlers then run live checks in memory (never writing KV) at most once per
+// LIVE_TTL_MS per isolate. Normal cron operation stays well under this.
+const STALE_AFTER_MS = Math.max(1, CRON_MINUTES) * 60_000 * 2;
+const LIVE_TTL_MS = 60_000;
+const RUN_TIMEOUT_MS = Math.max(HTTP_TIMEOUT, MC_TIMEOUT, TCP_TIMEOUT) + 2000;
 
 /* ------------------------------- store ------------------------------- */
 
-async function readJson(env, key, fallback) {
-  if (!env.STATUS) return fallback;
+// Per-isolate last-good cache: keeps the page usable for reads when KV fails
+// and avoids running full checks on every request during an outage.
+const mem = { state: null, copy: null, notice: null, live: null, liveAt: 0 };
+
+function isPlainObject(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+async function readKvObject(env, key, fallback, cacheKey) {
+  if (!env.STATUS) return { value: mem[cacheKey] ?? fallback, ok: false };
   try {
     const v = await env.STATUS.get(key, "json");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : fallback;
+    if (isPlainObject(v)) {
+      mem[cacheKey] = v;
+      return { value: v, ok: true };
+    }
+    return { value: fallback, ok: true };
   } catch {
-    return fallback;
+    return { value: mem[cacheKey] ?? fallback, ok: false };
   }
 }
 
-const readCopy = (env) => readJson(env, COPY_KEY, {});
-const readNotice = (env) => readJson(env, NOTICE_KEY, { level: "info", text: "" });
-
 async function readState(env) {
-  const cur = await readJson(env, KV_KEY, null);
-  if (cur) return cur;
-  const old = await readJson(env, KV_KEY_OLD, null);
-  if (!old) return {};
-  const migrated = { updated: old.updated };
-  for (const [k, v] of Object.entries(old)) {
-    if (k === "updated") continue;
-    if (!v || typeof v !== "object") continue;
-    migrated[k] = { history: normHistory(v.history), total: v.total || 0, up: v.up || 0, last: v.last || null };
+  if (!env.STATUS) return { state: mem.state || {}, ok: false };
+  try {
+    const cur = await env.STATUS.get(KV_KEY, "json");
+    if (isPlainObject(cur)) {
+      mem.state = cur;
+      return { state: cur, ok: true };
+    }
+    const old = await env.STATUS.get(KV_KEY_OLD, "json");
+    if (isPlainObject(old)) {
+      const migrated = migrateState(old);
+      mem.state = migrated;
+      return { state: migrated, ok: true };
+    }
+    return { state: {}, ok: true };
+  } catch {
+    return { state: mem.state || {}, ok: false };
   }
-  return migrated;
+}
+
+// One view model for the page and JSON feed. Never writes KV.
+async function loadView(env) {
+  const now = Date.now();
+  const [s, c, n] = await Promise.all([
+    readState(env),
+    readKvObject(env, COPY_KEY, {}, "copy"),
+    readKvObject(env, NOTICE_KEY, { level: "info", text: "" }, "notice"),
+  ]);
+  const state = s.state;
+  const kvError = !s.ok;
+  const storedUpdated = typeof state.updated === "number" ? state.updated : null;
+  const hasStored = storedUpdated != null;
+  const ageStale = hasStored && now - storedUpdated > STALE_AFTER_MS;
+  let live = null;
+  let updatedAt = storedUpdated;
+  // If KV failed but this isolate still has last-good state, serve it right
+  // away marked stale instead of waiting on live network checks.
+  const shouldLive = kvError ? !mem.state : !hasStored || ageStale;
+  if (shouldLive) {
+    if (mem.live && now - mem.liveAt < LIVE_TTL_MS) {
+      live = mem.live.byId;
+      updatedAt = mem.live.at;
+    } else {
+      const run = await runAll(env, { persist: false });
+      live = run.byId;
+      updatedAt = run.at;
+      mem.live = { byId: run.byId, at: run.at };
+      mem.liveAt = Date.now();
+    }
+  }
+  // First deploy with no saved state yet and successful live checks is not
+  // stale; old saved history or a KV error always is.
+  const stale = kvError || ageStale || (!hasStored && !live);
+  return { state, copy: c.value, notice: n.value, live, updatedAt, stale };
 }
 
 /* ------------------------------- checks ------------------------------- */
@@ -277,27 +341,63 @@ async function runOne(t) {
   }
 }
 
+function timeoutResult(id) {
+  return { id, t: Date.now(), ok: false, ms: null, code: null, note: "timeout", players: null, version: null, motd: null };
+}
+
+// Runs every target in parallel with per-target timeouts and a global cap.
+// If the global timer fires, finished results are kept and unfinished targets
+// are recorded as timeouts so one stuck check cannot hang the run.
+async function runChecks(targets) {
+  const done = new Map();
+  let timer;
+  const all = Promise.all(
+    targets.map((t) =>
+      runOne(t).then((r) => {
+        done.set(t.id, r);
+        return r;
+      }),
+    ),
+  );
+  const globalTimeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), RUN_TIMEOUT_MS);
+  });
+  try {
+    const raced = await Promise.race([all, globalTimeout]);
+    if (raced) return raced;
+    return targets.map((t) => done.get(t.id) || timeoutResult(t.id));
+  } finally {
+    clearTimeout(timer);
+    all.catch(() => {});
+  }
+}
+
 // Runs all enabled checks in parallel. `persist: false` is used by GET
 // handlers so a page view never mutates KV. A persisting run does exactly one
-// KV put for all targets.
+// KV put for all targets. KV write failures are reported in the return value
+// rather than thrown, so callers can still show the live results.
 async function runAll(env, { persist = true } = {}) {
-  const results = await Promise.all(ACTIVE_TARGETS.map(runOne));
+  const results = await runChecks(ACTIVE_TARGETS);
   const at = Date.now();
+  let persisted = false;
+  let persistedOk = true;
   if (persist) {
-    const state = await readState(env);
-    for (const r of results) record(state, r);
-    state.updated = at;
+    const loaded = await readState(env);
+    const base = loaded.ok ? loaded.state : mem.state || loaded.state || {};
+    const state = mergeRunIntoState(base, results, at);
+    mem.state = state;
     if (env.STATUS) {
       try {
         await env.STATUS.put(KV_KEY, JSON.stringify(state));
-      } catch {}
+        persisted = true;
+      } catch {
+        persistedOk = false;
+      }
+    } else {
+      persistedOk = false;
     }
   }
-  return { results, byId: Object.fromEntries(results.map((r) => [r.id, r])), at };
-}
-
-function needsLive(state) {
-  return !state.updated || Date.now() - state.updated > REFRESH_AFTER_MS;
+  return { results, byId: Object.fromEntries(results.map((r) => [r.id, r])), at, persisted, persistedOk };
 }
 
 /* ------------------------------- auth ------------------------------- */
@@ -382,7 +482,12 @@ function json(obj, { status = 200, cors = false } = {}) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runAll(env));
+    ctx.waitUntil(
+      (async () => {
+        const run = await runAll(env);
+        if (!run.persistedOk) console.warn("status: failed to persist state to KV");
+      })(),
+    );
   },
 
   async fetch(request, env) {
@@ -451,7 +556,7 @@ export default {
         if (body === null) return tooLarge();
         const form = new URLSearchParams(body);
 
-        const copy = await readCopy(env);
+        const copy = { ...(await readKvObject(env, COPY_KEY, {}, "copy")).value };
         for (const t of ACTIVE_TARGETS) {
           if (form.get("reset_" + t.id)) {
             delete copy[t.id];
@@ -468,10 +573,13 @@ export default {
 
         const level = NOTICE_LEVELS.includes(form.get("notice_level") || "") ? form.get("notice_level") : "info";
         const text = (form.get("notice_text") || "").trim().slice(0, 300);
+        const notice = { level, text };
         if (env.STATUS) {
           try {
             await env.STATUS.put(COPY_KEY, JSON.stringify(copy));
-            await env.STATUS.put(NOTICE_KEY, JSON.stringify({ level, text }));
+            await env.STATUS.put(NOTICE_KEY, JSON.stringify(notice));
+            mem.copy = copy;
+            mem.notice = notice;
           } catch {
             return new Response("Storage unavailable", { status: 503, headers: textHeaders() });
           }
@@ -493,9 +601,11 @@ export default {
         const target = ACTIVE_TARGETS.find((t) => t.id === id);
         if (!target) return notFound();
         const r = await runOne(target);
-        const state = await readState(env);
+        const loaded = await readState(env);
+        const state = loaded.state;
         record(state, r);
         state.updated = state.updated || Date.now();
+        mem.state = state;
         if (env.STATUS) {
           try {
             await env.STATUS.put(KV_KEY, JSON.stringify(state));
@@ -505,17 +615,21 @@ export default {
       }
 
       if (path === "/admin" && (method === "GET" || method === "HEAD")) {
-        const [copy, notice] = await Promise.all([readCopy(env), readNotice(env)]);
+        const [c, nv] = await Promise.all([
+          readKvObject(env, COPY_KEY, {}, "copy"),
+          readKvObject(env, NOTICE_KEY, { level: "info", text: "" }, "notice"),
+        ]);
         const n = nonce();
         return html(
           renderAdmin({
-            copy,
-            notice,
+            copy: c.value,
+            notice: nv.value,
             nonce: n,
             saved: url.searchParams.get("saved") === "1",
             targets: ACTIVE_TARGETS,
             groups: GROUPS,
             configErrors: CONFIG_ERRORS,
+            budgetWarning: KV_BUDGET.message,
           }),
           n,
           0,
@@ -528,16 +642,16 @@ export default {
     /* ---------- api ---------- */
     if (path === "/api/status") {
       if (method !== "GET" && method !== "HEAD") return methodNotAllowed();
-      const [state, copy] = await Promise.all([readState(env), readCopy(env)]);
-      let live = null;
-      let updatedAt = state.updated || null;
-      if (needsLive(state)) {
-        const run = await runAll(env, { persist: false });
-        live = run.byId;
-        updatedAt = run.at;
-      }
+      const view = await loadView(env);
       return json(
-        jsonPayload({ state, live, copy, targets: ACTIVE_TARGETS, updatedAt }),
+        jsonPayload({
+          state: view.state,
+          live: view.live,
+          copy: view.copy,
+          targets: ACTIVE_TARGETS,
+          updatedAt: view.updatedAt,
+          stale: view.stale,
+        }),
         { cors: true },
       );
     }
@@ -547,33 +661,28 @@ export default {
       if (!sameSite(request, url)) return forbidden();
       if (!(await isAuthed(request, env))) return notFound();
       const run = await runAll(env);
-      return json({ checked: run.results.length, at: run.at });
+      return json({ checked: run.results.length, at: run.at, persisted: run.persisted });
     }
 
     /* ---------- page ---------- */
     if (path !== "/" && path !== "/index.html") return notFound();
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed();
 
-    const [state, copy, notice] = await Promise.all([readState(env), readCopy(env), readNotice(env)]);
-    let live = null;
-    let updatedAt = state.updated || null;
-    if (needsLive(state)) {
-      const run = await runAll(env, { persist: false });
-      live = run.byId;
-      updatedAt = run.at;
-    }
+    const view = await loadView(env);
     const n = nonce();
     return html(
       renderPage({
-        state,
-        live,
-        copy,
-        notice,
+        state: view.state,
+        live: view.live,
+        copy: view.copy,
+        notice: view.notice,
         nonce: n,
         targets: ACTIVE_TARGETS,
         groups: GROUPS,
         configErrors: CONFIG_ERRORS,
-        updatedAt,
+        budgetWarning: KV_BUDGET.message,
+        updatedAt: view.updatedAt,
+        stale: view.stale,
       }),
       n,
       20,
