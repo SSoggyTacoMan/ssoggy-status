@@ -337,6 +337,7 @@ export function bannerState(rows) {
 
 export const fmtMs = (ms) =>
   ms == null ? "–" : ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(2) + " s";
+export const fmtPct = (v) => (v == null ? "–" : (v * 100).toFixed(v >= 0.995 ? 1 : 2) + "%");
 export const fmtTime = (t) => (t ? new Date(t).toISOString().slice(11, 19) + " UTC" : "–");
 export const fmtAgo = (t, now = Date.now()) => {
   if (!t) return "never";
@@ -662,7 +663,7 @@ export function readVarint(buf, offset) {
     value += (b & 0x7f) * 2 ** shift;
     if ((b & 0x80) === 0) return { value, next: i };
     shift += 7;
-    if (shift > 35) return null;
+    if (shift >= 35) return null; // a VarInt is at most 5 bytes
   }
   return null;
 }
@@ -920,7 +921,7 @@ function rowHtml(t, live, entry, now) {
           <span class="state ${state}" aria-hidden="true"></span>
           <span class="name">${esc(t.name)}<em class="sr"> — ${state}</em></span>
           <span class="beats">${beatBars(entry)}</span>
-          <span class="num up">${up != null ? (up * 100).toFixed(up >= 0.995 ? 1 : 2) + "%" : "–"}</span>
+          <span class="num up">${fmtPct(up)}</span>
           <span class="num ms">${avg != null ? fmtMs(avg) : "–"}</span>
           ${CHEVRON}
         </summary>
@@ -997,7 +998,6 @@ export function renderPage({
   const b = bannerState(rows);
   const total = rows.length;
   const st = overallStats(rows);
-  const pct = (v) => (v == null ? "–" : (v * 100).toFixed(v >= 0.995 ? 1 : 2) + "%");
   const nv = noticeView(notice);
   const hasNotice = nv.text.trim().length > 0;
   const updated = updatedAt ?? s.updated ?? null;
@@ -1033,7 +1033,7 @@ ${head("status", nonce, "Live status for everything I host.")}
 
   <div class="stats">
     <div class="stat"><span class="k">services</span><span class="v" id="s-up">${st.up}/${total}</span></div>
-    <div class="stat"><span class="k">uptime · ${HISTORY} checks</span><span class="v" id="s-uptime">${pct(st.uptime)}</span></div>
+    <div class="stat"><span class="k">uptime · ${HISTORY} checks</span><span class="v" id="s-uptime">${fmtPct(st.uptime)}</span></div>
     <div class="stat"><span class="k">avg latency</span><span class="v" id="s-latency">${st.avg != null ? fmtMs(st.avg) : "–"}</span></div>
   </div>
 
