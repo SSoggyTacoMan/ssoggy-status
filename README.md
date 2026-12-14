@@ -49,3 +49,7 @@ Workers KV free tier allows 1,000 writes a day. One write per run means a 1-minu
 | `/api/status` | json |
 | `/admin` | editor |
 | `POST /admin/save` | write overrides |
+
+## License
+
+MIT © 2026 SSoggyTacoMan. See [LICENSE](LICENSE).
