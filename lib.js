@@ -743,6 +743,10 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 ::selection{background:color-mix(in srgb,var(--ok) 22%,transparent)}
 a{color:inherit}
+a:focus-visible{outline:2px solid color-mix(in srgb,var(--ok) 45%,transparent);outline-offset:2px;border-radius:2px}
+.skip{position:absolute;left:-9999px;top:8px;z-index:20;background:var(--bg);color:var(--fg);padding:6px 10px;
+  border:1px solid var(--line);border-radius:var(--radius);font:600 11px/1 var(--sans);text-decoration:none}
+.skip:focus{left:12px}
 .wrap{max-width:780px;margin:0 auto;padding:36px 20px 52px}
 
 .top{display:flex;align-items:flex-start;gap:12px;margin-bottom:22px}
@@ -788,23 +792,27 @@ a{color:inherit}
 .list{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
 .row{border-top:1px solid var(--line-2)}
 .row:first-child{border-top:0}
-.row>summary{display:grid;grid-template-columns:6px minmax(108px,1fr) minmax(0,2.4fr) 46px 50px 12px;
+.row>summary{display:grid;grid-template-columns:auto minmax(96px,1fr) minmax(0,2.2fr) 46px 50px 12px;
   gap:11px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;user-select:none}
 .row>summary::-webkit-details-marker{display:none}
 .row>summary::marker{content:""}
 .row>summary:hover{background:var(--panel)}
 .row>summary:focus-visible{outline:2px solid color-mix(in srgb,var(--ok) 40%,transparent);outline-offset:-2px}
 .row[open]{background:var(--panel)}
-.state{width:5px;height:5px;border-radius:50%;background:var(--faint);justify-self:start}
-.state.up{background:var(--ok)}
-.state.down{background:var(--bad)}
-.name{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.state{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:56px;padding:3px 6px;
+  border:1px solid currentColor;border-radius:999px;color:var(--muted);font:600 9px/1.1 var(--mono);
+  letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;justify-self:start;background:transparent}
+.state .ico{font-size:9.5px;line-height:1}
+.state.up{color:var(--ok)}
+.state.down{color:var(--bad)}
+.state.unknown{color:var(--muted);border-style:dashed}
+.name{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 
-.beats{display:flex;gap:2px;height:24px;align-items:stretch;min-width:0}
-.beat{flex:1 1 0;min-width:2px;border-radius:1.5px;background:var(--empty)}
+.beats{display:flex;gap:2px;height:24px;align-items:flex-end;min-width:0}
+.beat{flex:1 1 0;min-width:2px;height:100%;border-radius:1.5px;background:var(--empty)}
 .beat.up{background:var(--ok);opacity:.62}
-.beat.down{background:var(--bad);opacity:.95}
-.beat.empty{opacity:.4}
+.beat.down{height:50%;background:var(--bad);opacity:.95}
+.beat.empty{height:30%;opacity:.4}
 
 .num{font:10px/1 var(--mono);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
 .num.ms{color:var(--faint)}
@@ -822,12 +830,12 @@ a{color:inherit}
 
 footer{margin-top:32px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
   font:10px/1.6 var(--mono);color:var(--faint)}
-.legend{display:flex;gap:10px;align-items:center}
+.legend{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .legend span{display:inline-flex;align-items:center;gap:4px}
-.sw{width:7px;height:7px;border-radius:2px;display:inline-block}
-.sw.up{background:var(--ok);opacity:.62}
-.sw.down{background:var(--bad)}
-.sw.empty{background:var(--empty)}
+.sw{width:6px;border-radius:1.5px;display:inline-block}
+.sw.up{height:11px;background:var(--ok);opacity:.62}
+.sw.down{height:6px;background:var(--bad)}
+.sw.empty{height:4px;background:var(--empty)}
 footer a{color:var(--faint);text-decoration:none;border-bottom:1px solid var(--line-2)}
 footer a:hover{color:var(--muted)}
 
@@ -868,13 +876,23 @@ input:focus,textarea:focus,select:focus{outline:2px solid color-mix(in srgb,var(
 .login .field{margin:10px 0}
 .login-actions{margin-top:14px}
 @media (max-width:640px){
-  .row>summary{grid-template-columns:6px 1fr 42px 12px;grid-template-areas:"s n u c" ". b b b";gap:6px 10px;padding:9px 11px}
+  .wrap{padding:22px 14px 40px}
+  .row>summary{grid-template-columns:auto minmax(0,1fr) 40px 12px;grid-template-areas:"s n u c" "b b b b";gap:6px 9px;padding:9px 11px}
   .state{grid-area:s}.name{grid-area:n}.num.up{grid-area:u}.chev{grid-area:c}
   .beats{grid-area:b;height:20px}.num.ms{display:none}
-  .detail{padding-left:12px}
+  .detail{padding:4px 11px 11px 11px}
+  .drow{grid-template-columns:44px 1fr}
   .grid2{grid-template-columns:1fr}
+  .bar{flex-wrap:wrap}
   .stat{padding:8px 10px}
   .stat .v{font-size:13px}
+}
+@media (max-width:380px){
+  .stats{grid-template-columns:1fr}
+  .stat{border-left:0;border-top:1px solid var(--line-2)}
+  .stat:first-child{border-top:0}
+  .state{min-width:0;padding:3px 5px}
+  .state .lbl{font-size:8px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
@@ -882,6 +900,23 @@ input:focus,textarea:focus,select:focus{outline:2px solid color-mix(in srgb,var(
 const CHEVRON = `<svg class="chev" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>`;
 const SUNMOON = `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1"/></svg>`;
 const THEME_BOOT = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;
+const STATE_META = {
+  up: { icon: "✓", label: "Up" },
+  down: { icon: "✕", label: "Down" },
+  unknown: { icon: "–", label: "No data" },
+};
+
+function statePill(state) {
+  const meta = STATE_META[state] || STATE_META.unknown;
+  return `<span class="state ${esc(state)}"><span class="ico" aria-hidden="true">${meta.icon}</span><span class="lbl">${meta.label}</span></span>`;
+}
+
+function beatSummary(entry) {
+  const beats = normHistory(entry && entry.history);
+  if (!beats.length) return "No history yet";
+  const up = beats.filter((b) => b.ok).length;
+  return `Last ${beats.length} checks: ${up} up, ${beats.length - up} down`;
+}
 
 function noticeView(notice) {
   const level = NOTICE_LEVELS.includes(notice && notice.level) ? notice.level : "info";
@@ -918,9 +953,9 @@ function rowHtml(t, live, entry, now) {
   return `
       <details class="row" data-id="${esc(t.id)}">
         <summary>
-          <span class="state ${state}" aria-hidden="true"></span>
-          <span class="name">${esc(t.name)}<em class="sr"> — ${state}</em></span>
-          <span class="beats">${beatBars(entry)}</span>
+          ${statePill(state)}
+          <span class="name">${esc(t.name)}</span>
+          <span class="beats" role="img" aria-label="${esc(beatSummary(entry))}">${beatBars(entry)}</span>
           <span class="num up">${fmtPct(up)}</span>
           <span class="num ms">${avg != null ? fmtMs(avg) : "–"}</span>
           ${CHEVRON}
@@ -948,18 +983,25 @@ function groupBlock(group, rows, now) {
       <div class="g-head">
         <h2>${esc(group)}</h2>
         <span class="rule"></span>
-        <span class="g-count ${down ? "bad" : ""}">${up}/${items.length}</span>
+        <span class="g-count ${down ? "bad" : ""}">${up}/${items.length} up</span>
       </div>
       <div class="list">${items.map((r) => rowHtml(r.t, r.live, r.entry, now)).join("")}</div>
     </section>`;
 }
 
-function head(title, nonce, desc) {
+function head(title, nonce, desc, { json = true } = {}) {
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+${json ? '<link rel="alternate" type="application/json" href="/api/status" title="Status JSON">' : ""}
 <style nonce="${nonce}">${CSS}</style>
 <script nonce="${nonce}">${THEME_BOOT}</script>`;
 }
@@ -1008,6 +1050,7 @@ export function renderPage({
 ${head("status", nonce, "Live status for everything I host.")}
 </head>
 <body>
+<a class="skip" href="#main">Skip to services</a>
 <div class="wrap">
   <div class="top">
     <div class="brand">
@@ -1016,7 +1059,7 @@ ${head("status", nonce, "Live status for everything I host.")}
     </div>
     <div class="top-right">
       <span class="meta" id="updated">${updated ? fmtTime(updated) : "checking"}</span>
-      <button class="iconbtn" id="theme" type="button" title="Toggle theme" aria-label="Toggle theme">${SUNMOON}</button>
+      <button class="iconbtn" id="theme" type="button" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">${SUNMOON}</button>
     </div>
   </div>
 
@@ -1025,7 +1068,7 @@ ${head("status", nonce, "Live status for everything I host.")}
   ${hasNotice ? `<div class="notice ${esc(nv.level)}"><span>${esc(nv.text)}</span></div>` : ""}
   ${stale ? `<div class="notice warn" role="status"><span>Stale: saved history is missing, out of date, or KV is unavailable. Showing the last good data and live check results where available.</span></div>` : ""}
 
-  <div class="banner ${b.cls}" id="banner">
+  <div class="banner ${b.cls}" id="banner" role="status" aria-live="polite">
     <i aria-hidden="true"></i>
     <span id="banner-text">${b.text}</span>
     <span class="n" id="banner-count">${st.up}/${total}</span>
@@ -1041,9 +1084,9 @@ ${head("status", nonce, "Live status for everything I host.")}
 
   <footer>
     <span class="legend">
-      <span><i class="sw up"></i>up</span>
-      <span><i class="sw down"></i>down</span>
-      <span><i class="sw empty"></i>no data</span>
+      <span><i class="sw up" aria-hidden="true"></i>up (tall bar)</span>
+      <span><i class="sw down" aria-hidden="true"></i>down (short bar)</span>
+      <span><i class="sw empty" aria-hidden="true"></i>no data</span>
       <span>· ${HISTORY} checks per target</span>
     </span>
     <span><a href="/api/status">json</a></span>
@@ -1062,6 +1105,7 @@ ${head("status", nonce, "Live status for everything I host.")}
 })();
 const MS = (ms) => ms == null ? "–" : ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(2) + " s";
 const T = (t) => t ? new Date(t).toISOString().slice(11, 19) + " UTC" : "–";
+const STATE_UI = { up: ["✓", "Up"], down: ["✕", "Down"], unknown: ["–", "No data"] };
 function ago(t){ if(!t) return "never"; const s = Math.max(0, Math.round((Date.now()-t)/1000));
   return s < 60 ? s + "s ago" : s < 3600 ? Math.round(s/60) + "m ago" : Math.round(s/3600) + "h ago"; }
 function why(t){
@@ -1134,12 +1178,16 @@ async function refresh(){
     document.querySelectorAll(".row").forEach((row) => {
       const t = byId[row.dataset.id];
       if (!t) return;
-      row.querySelector(".state").className = "state " + t.status;
-      const sr = row.querySelector(".name .sr");
-      if (sr) sr.textContent = " — " + t.status;
+      const stEl = row.querySelector(".state");
+      const meta = STATE_UI[t.status] || STATE_UI.unknown;
+      stEl.className = "state " + t.status;
+      stEl.querySelector(".ico").textContent = meta[0];
+      stEl.querySelector(".lbl").textContent = meta[1];
       const be = row.querySelector(".beats");
       be.innerHTML = beats(t.history);
-      be.setAttribute("aria-label", "Last " + (t.history || []).length + " checks");
+      const hist = (t.history || []).filter(x => x && typeof x.ok === "boolean");
+      const okCount = hist.filter(x => x.ok).length;
+      be.setAttribute("aria-label", hist.length ? "Last " + hist.length + " checks: " + okCount + " up, " + (hist.length - okCount) + " down" : "No history yet");
       row.querySelector(".num.up").textContent = t.uptime != null ? (t.uptime*100).toFixed(t.uptime >= 0.995 ? 1 : 2) + "%" : "–";
       row.querySelector(".num.ms").textContent = t.avgMs != null ? MS(t.avgMs) : "–";
       const ps = row.querySelector('[data-f="p-status"]');
@@ -1157,7 +1205,7 @@ async function refresh(){
       const upRows = Array.from(rows).filter(r => r.querySelector(".state").classList.contains("up")).length;
       const bad = Array.from(rows).filter(r => r.querySelector(".state").classList.contains("down")).length;
       const cnt = sec.querySelector(".g-count");
-      if (cnt){ cnt.textContent = upRows + "/" + rows.length; cnt.className = "g-count" + (bad ? " bad" : ""); }
+      if (cnt){ cnt.textContent = upRows + "/" + rows.length + " up"; cnt.className = "g-count" + (bad ? " bad" : ""); }
     });
     const known = data.targets.filter(t => t.status !== "unknown");
     const up = data.targets.filter(t => t.status === "up").length;
@@ -1192,12 +1240,12 @@ export function renderLogin(nonce, error) {
   return `<!doctype html>
 <html lang="en">
 <head>
-${head("status · sign in", nonce, "Admin sign in.")}
+${head("status · sign in", nonce, "Admin sign in.", { json: false })}
 <meta name="robots" content="noindex,nofollow">
 </head>
 <body>
 <div class="wrap">
-  <div class="login">
+  <main class="login">
     <div class="top">
       <div class="brand"><h1>status</h1><p>admin</p></div>
     </div>
@@ -1209,8 +1257,8 @@ ${head("status · sign in", nonce, "Admin sign in.")}
       ${error ? '<div class="check err" role="alert">wrong key</div>' : ""}
       <div class="login-actions"><button class="btn" type="submit">sign in</button></div>
     </form>
-    <footer><span></span><span><a href="/">status</a></span></footer>
-  </div>
+  </main>
+  <footer><span></span><span><a href="/">status</a></span></footer>
 </div>
 </body>
 </html>`;
@@ -1234,7 +1282,7 @@ export function renderAdmin({ copy, notice, nonce, saved, targets, groups, confi
             return `
           <div class="svc" data-id="${esc(t.id)}" data-name="${esc((t.name + " " + t.id + " " + t.group).toLowerCase())}">
             <div class="svc-h">
-              <span class="state" data-live></span>
+              <span class="state unknown" data-live aria-live="polite"><span class="ico" aria-hidden="true">–</span></span>
               <strong>${esc(t.name)}</strong>
               <span class="id">${esc(t.id)}</span>
               <button class="btn ghost tiny" type="button" data-test="${esc(t.id)}">test</button>
@@ -1266,10 +1314,11 @@ export function renderAdmin({ copy, notice, nonce, saved, targets, groups, confi
   return `<!doctype html>
 <html lang="en">
 <head>
-${head("status · copy", nonce, "Copy editor.")}
+${head("status · copy", nonce, "Copy editor.", { json: false })}
 <meta name="robots" content="noindex,nofollow">
 </head>
 <body>
+<a class="skip" href="#main">Skip to editor</a>
 <div class="wrap">
   <div class="bar">
     <h1>copy editor</h1>
@@ -1282,6 +1331,7 @@ ${head("status · copy", nonce, "Copy editor.")}
 
   ${budgetNotice(budgetWarning)}
   ${warnings}
+  <main id="main">
   <form id="form" method="post" action="/admin/save">
     <section class="group">
       <div class="g-head"><h2>notice</h2><span class="rule"></span></div>
@@ -1310,6 +1360,7 @@ ${head("status · copy", nonce, "Copy editor.")}
 
     ${blocks}
   </form>
+  </main>
 
   <footer><span>overrides · kv</span><span><a href="/">status</a></span></footer>
 </div>
@@ -1337,9 +1388,9 @@ ${head("status · copy", nonce, "Copy editor.")}
       btn.disabled=true; const old=btn.textContent; btn.textContent="…";
       try{
         const res=await fetch("/admin/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id})});
-        if(res.ok){ const j=await res.json(); dot.className="state "+(j.ok?"up":"down"); dot.title=(j.ok?"up":"down")+" · "+(j.code||"")+" "+Math.round(j.ms||0)+"ms"; }
-        else { dot.className="state unknown"; }
-      }catch(e){ dot.className="state unknown"; }
+        if(res.ok){ const j=await res.json(); dot.className="state "+(j.ok?"up":"down"); dot.textContent=j.ok?"✓ Up":"✕ Down"; dot.title=(j.ok?"up":"down")+" · "+(j.code||"")+" "+Math.round(j.ms||0)+"ms"; }
+        else { dot.className="state unknown"; dot.textContent="–"; }
+      }catch(e){ dot.className="state unknown"; dot.textContent="–"; }
       finally{ btn.disabled=false; btn.textContent=old; }
     });
   });
@@ -1351,33 +1402,47 @@ ${head("status · copy", nonce, "Copy editor.")}
 
 export function jsonPayload({ state, live, copy, targets, updatedAt, stale = false }) {
   const s = state && typeof state === "object" ? state : {};
+  const rows = [];
+  const outTargets = (targets || []).map((t0) => {
+    const t = effective(t0, copy);
+    const entry = s[t.id] || null;
+    const last = (live && live[t.id]) || entry?.last || null;
+    const status = last ? (last.ok ? "up" : "down") : "unknown";
+    rows.push({ t, entry, state: status });
+    return {
+      id: t.id,
+      name: t.name,
+      group: t.group,
+      type: t.type,
+      url: t.url || `${t.host}:${t.port}`,
+      about: t.about ?? null,
+      note: t.note ?? null,
+      status,
+      ms: last?.ms ?? null,
+      code: last?.code ?? null,
+      error: last?.note ?? null,
+      players: last?.players ?? null,
+      version: last?.version ?? null,
+      lastChecked: last?.t ?? null,
+      uptime: uptimeOf(entry),
+      avgMs: avgMs(entry),
+      history: normHistory(entry?.history),
+    };
+  });
+  const banner = bannerState(rows);
+  const stats = overallStats(rows);
   return {
     updated: updatedAt ?? s.updated ?? Date.now(),
     stale: !!stale,
-    targets: (targets || []).map((t0) => {
-      const t = effective(t0, copy);
-      const entry = s[t.id] || null;
-      const last = (live && live[t.id]) || entry?.last || null;
-      return {
-        id: t.id,
-        name: t.name,
-        group: t.group,
-        type: t.type,
-        url: t.url || `${t.host}:${t.port}`,
-        about: t.about ?? null,
-        note: t.note ?? null,
-        status: last ? (last.ok ? "up" : "down") : "unknown",
-        ms: last?.ms ?? null,
-        code: last?.code ?? null,
-        error: last?.note ?? null,
-        players: last?.players ?? null,
-        version: last?.version ?? null,
-        lastChecked: last?.t ?? null,
-        uptime: uptimeOf(entry),
-        avgMs: avgMs(entry),
-        history: normHistory(entry?.history),
-      };
-    }),
+    summary: {
+      status: banner.cls,
+      message: banner.text,
+      up: stats.up,
+      total: rows.length,
+      uptime: stats.uptime,
+      avgMs: stats.avg,
+    },
+    targets: outTargets,
   };
 }
 
