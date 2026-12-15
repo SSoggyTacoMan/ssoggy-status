@@ -23,6 +23,10 @@ It checks HTTP endpoints, plain TCP ports and Minecraft servers, keeps the last 
 
 ## What it checks
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:63398f5e43162d23c59d724ba50167627123404e81a4646be87c58642b945022 -->
+
 Edit `TARGETS` and `GROUPS` at the top of `worker.js`:
 
 ```js
@@ -41,9 +45,15 @@ const GROUPS = ["Web", "Game"];
 - `type: "mc"`: Minecraft status handshake (6 s timeout) for player count, version and MOTD; falls back to "TCP open" if the server accepts the connection but sends no parseable status.
 - `about` and `note` show in the expanded row and can be edited from `/admin` without a redeploy (capped at 500 chars each; admin writes also cap notice text at 300 chars).
 - Sections come from `group`; order comes from `GROUPS`. A target whose `group` is not listed in `GROUPS` is invalid and is not rendered.
-- `TARGETS` is validated on load: supported types only, id format, name/group lengths, max 50 targets, unique ids, http/https URLs without credentials, ports 1–65535, host syntax, and internal/private/loopback/link-local/CGNAT/metadata hosts are refused. Invalid entries are ignored, logged (id/group/message only, no secrets), and shown as a warning on `/` and `/admin`. Targets are code-only; there is no UI to add or edit targets.
+- `TARGETS` is validated on load: supported types only, id format, name/group lengths, max 50 targets, unique ids, http/https URLs without credentials, ports 1–65535, host syntax, and internal/private/loopback/link-local/CGNAT/metadata hosts are refused. Invalid entries are ignored, logged (id/group/message only, no secrets), and shown as a warning on `/` and `/admin`. The active list is also capped at 50 check requests per run: each target costs one, or up to four for HTTP with redirect following enabled. Targets over either limit are skipped. Targets are code-only; there is no UI to add or edit targets.
 
 **Pterodactyl panel stats are not implemented here.** README used to mention `PTERO_URL`/`PTERO_KEY`; `worker.js` does not read either variable. (An experimental version exists on the separate `local-production` branch, not this one.)
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:06ff8d2b01862c655c77ae58d0566cdfc1077215784df35f532c5c39b46c0427 -->
 
 ## Deploy your own (from scratch)
 
@@ -78,23 +88,25 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
 
 4. Optional: change `name = "status-page"` in `wrangler.toml` and/or uncomment the `[[routes]]` block to put it on your own domain. Without a route the `*.workers.dev` URL works.
 
-5. Set the admin key (type a long random value when prompted, e.g. from `openssl rand -base64 32`). Never commit it or paste it into chats:
+5. Replace all example `TARGETS` in `worker.js` with services you own or have permission to monitor. Update `GROUPS` to match. Do this before setting the secret, deploying, or starting local development.
+
+6. Set the admin key (type a long random value when prompted, e.g. from `openssl rand -base64 32`). Never commit it or paste it into chats:
 
    ```bash
    npx wrangler secret put ADMIN_KEY
    ```
 
-6. Keep the cron and worker budget in sync. `wrangler.toml` ships `crons = ["*/5 * * * *"]` and `lib.js` ships `CRON_SCHEDULE = "*/5 * * * *"`. If you change one, change the other — a test fails when they differ. At every 5 minutes the cron uses 288 KV writes/day (one put per run for all targets).
+7. Keep the cron and worker budget in sync. `wrangler.toml` ships `crons = ["*/5 * * * *"]` and `lib.js` ships `CRON_SCHEDULE = "*/5 * * * *"`. If you change one, change the other — a test fails when they differ. At every 5 minutes the cron uses 288 KV writes/day (one put per run for all targets).
 
-7. Deploy:
+8. Deploy:
 
    ```bash
    npx wrangler deploy
    ```
 
-8. Open the deployed URL. The page shows live checks immediately; saved history appears after the first cron run (or log in at `/admin`, click **test** on a target, or `POST /api/check` with the session cookie to force a full run and save state).
+9. Open the deployed URL to check your configured services. The page shows live checks immediately; saved history appears after the first cron run (or log in at `/admin`, click **test** on a target, or `POST /api/check` with the session cookie to force a full run and save state).
 
-9. Local development (optional):
+10. Local development (optional, after replacing the example targets):
 
    ```bash
    printf 'ADMIN_KEY=local-dev-key\n' > .dev.vars   # .dev.vars is gitignored
@@ -105,7 +117,9 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
 
 ### Auto-deploy workflow
 
-`.github/workflows/deploy.yml` deploys on every push to `main` using `cloudflare/wrangler-action`. It needs GitHub repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; leave them unset (and/or remove the workflow) if you deploy manually. Don't push to `main` until you're ready for a deploy. `.github/workflows/ci.yml` runs `node --check` and `node --test` and needs no secrets.
+`.github/workflows/deploy.yml` deploys on every push to `main` using `cloudflare/wrangler-action`. It needs GitHub repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; leave them unset (and/or remove the workflow) if you deploy manually. Replace the example `TARGETS` and finish configuration before pushing to `main` with auto-deploy enabled. `.github/workflows/ci.yml` runs `node --check` and `node --test` and needs no secrets.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Routes
 
@@ -119,6 +133,10 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
 | `/admin/save` | POST | Cookie + same-origin; writes `copy:v1` + `notice:v1` |
 | `/admin/test` | POST | Cookie + same-origin; checks one target by `{id}` and records it |
 | `/admin/logout` | POST | Same-origin; clears the cookie |
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b8f0818d7840fe5f3468060639b949a608de0f99ff0f0aa321634a2f1ab692f1 -->
 
 ### JSON feed
 
@@ -149,6 +167,7 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
       "ms": 112,
       "code": 200,
       "error": null,
+      "explanation": "Responding normally (HTTP 200) in 112 ms.",
       "players": null,
       "version": null,
       "lastChecked": 1768478400000,
@@ -160,7 +179,7 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
 }
 ```
 
-`status` is `"up"`, `"down"` or `"unknown"`. `stale` is `true` when saved history is old/missing due to a missed cron or KV trouble. There is no RSS/Atom feed (JSON only).
+`status` is `"up"`, `"down"` or `"unknown"`. `stale` is `true` when the saved state cannot be read, is older than two cron intervals, or is missing and no live result is available. There is no RSS/Atom feed (JSON only).
 
 ## KV writes, cron and reliability
 
@@ -169,11 +188,13 @@ Prerequisites: Node 20 or newer, `npx` (comes with Node), and a Cloudflare accou
 - **Free KV budget:** about 1,000 writes/day. Every 5 minutes = 288 runs/day = 288 writes/day. Every 2 minutes = 720/day. Every minute = 1,440/day, over budget.
 - **Loud budget warning:** the Worker cannot read `wrangler.toml`, so it mirrors the schedule in `CRON_SCHEDULE` (`lib.js`; tested against `wrangler.toml`). If that schedule would need more than 1,000 writes/day (or cannot be parsed), a red warning banner appears on `/` and `/admin`, and a warning is logged at startup. It does not silently drop checks.
 - **GETs never write KV.** When saved state is older than two cron intervals (or missing on first deploy), GET handlers run checks in memory and return live results; results are cached per isolate for 60 s so a burst of visitors doesn't multiply outgoing checks.
-- **Stale handling:** if KV reads fail, the isolate serves its last-good in-memory state with a visible **Stale** notice instead of waiting on slow checks. If KV writes fail, the run still returns live results, logs a generic warning, and the next page load shows the old saved history marked stale. A KV read failure on a fresh isolate falls back to live checks.
+- **Stale handling:** a failed state read shows **Stale** and may serve the isolate’s last good in-memory snapshot. Without a cached snapshot, the Worker uses in-memory live results while still showing **Stale**. A successful state read shows **Stale** when history is older than two cron intervals, or when history is missing and no live result is available. A failed write leaves the previous snapshot intact; a later successful read may show it without a notice while it is within two cron intervals.
 - **Bounded runs:** targets are checked in parallel. Per-target timeouts: HTTP 7 s (across redirects), TCP 5 s, Minecraft 6 s; whole-run cap 9 s. Unfinished targets at the run cap are recorded as `timeout` failures instead of hanging the response.
 - `scheduled()` runs `runAll(env)` via `ctx.waitUntil`.
 
 If you want per-minute checks, move state to a Durable Object or lower the number of targets/frequency.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Security notes
 
@@ -205,13 +226,17 @@ Known limits (not overclaiming):
 - Meta tags: viewport, description, color-scheme, theme-color (light/dark), Open Graph title/description/type, Twitter card, and `<link rel="alternate" type="application/json" href="/api/status">`.
 - No RSS/Atom feed was added (JSON only, as before).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:70e234779d63a61f2ef13e7f368c90548e75c72ab08478c1df69124e3035b4b2 -->
+
 ## Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|
-| Page shows a **Stale** notice | Cron hasn't run for two intervals, `state:v3` is missing, or KV reads/writes are failing. Check the Worker logs, the cron trigger in `wrangler.toml`, and the KV binding id. Until then the page runs live in-memory checks when it can. |
+| Page shows a **Stale** notice | Saved history is older than two cron intervals, KV state reads are failing, or no saved history or live result is available. Check the Worker logs, the cron trigger in `wrangler.toml`, and the KV binding id. Until then the page runs live in-memory checks when it can. |
 | Red **KV write budget warning** on page or `/admin` | `CRON_SCHEDULE` in `lib.js` needs more than 1,000 KV writes/day (or doesn't parse). Keep it at `*/5 * * * *` (288/day) or slower, and match `wrangler.toml`; for per-minute checks use a Durable Object. |
-| **Configuration warning** on page / errors on `/admin` | `TARGETS` or `GROUPS` has an invalid or hidden entry (missing group, duplicate id, bad URL/port, internal host, >50 targets, unknown type). Fix the top of `worker.js`; invalid entries are skipped, valid ones still run. |
+| **Configuration warning** on page / errors on `/admin` | `TARGETS` or `GROUPS` has an invalid or hidden entry (missing group, duplicate id, bad URL/port, internal host, >50 targets, too many checks with redirects enabled, unknown type). Fix the top of `worker.js`; invalid entries are skipped, valid ones still run. |
 | `/admin` returns **404** | `ADMIN_KEY` secret is not set for that deployment, or the path/method is wrong. Run `npx wrangler secret put ADMIN_KEY` and redeploy. Locally put `ADMIN_KEY=...` in `.dev.vars` (gitignored). |
 | Login says **wrong key** or returns **429 Too many attempts** | Wrong `ADMIN_KEY`, or 10 failures in 15 minutes from that IP. Wait 15 minutes; the KV counter expires, and the in-memory counter resets with the window. Rotating `ADMIN_KEY` also invalidates old cookies. |
 | A target is down with **blocked target** | Its URL/host is an internal, loopback, link-local, CGNAT, multicast or metadata address (including IPv4-mapped IPv6). Those are refused on purpose; use a public address or check the service differently. |
@@ -224,9 +249,10 @@ Known limits (not overclaiming):
 
 ## Owner checklist before going live
 
-- [ ] Deploy to your own Cloudflare account (this branch was never deployed by the agent).
-- [ ] Create the KV namespace, paste its id into `wrangler.toml`, and replace the `example.com` targets with your real services.
+- [ ] Replace all example `TARGETS` with services you own or have permission to monitor, and update `GROUPS`.
+- [ ] Create the KV namespace and paste its id into `wrangler.toml`. Check that the cron settings match.
 - [ ] Set a strong `ADMIN_KEY` with `wrangler secret put ADMIN_KEY`.
+- [ ] Deploy to your own Cloudflare account (this branch was never deployed by the agent).
 - [ ] Verify real HTTP, TCP and Minecraft checks (and the cron trigger) against your services from the deployed Worker; they are untested on device here.
 - [ ] Confirm the cron interval and the KV write budget shown on `/admin`.
 - [ ] Rotate `ADMIN_KEY` if it was ever exposed, pasted anywhere, or committed (this also signs out all existing sessions).
@@ -236,7 +262,9 @@ Known limits (not overclaiming):
 
 This polish branch was written with AI assistance: OpenCode running DeepSeek V4.1 Flash added the `LICENSE`, performed the security review and fixes, extracted pure helpers/rendering into `lib.js`, implemented the TCP check, reliability changes, the `node:test` suite and CI workflow, accessibility/meta/JSON-summary polish, the screenshot script and these docs. The repository owner chose the license (MIT © 2026 SSoggyTacoMan) and scope (implement TCP; drop Pterodactyl claims) and must review the diff before deploying.
 
-What was actually checked here: `node --check worker.js` and `node --check lib.js`, `npm test` (49 unit tests over pure logic, fixtures and renderers), local Node smoke tests of the Worker `fetch`/`scheduled` paths using an in-memory KV and stubs for network/sockets, and a headless-Chrome screenshot of the fake-data page. What was **not** checked: deployment to Cloudflare, real KV consistency/limits, real HTTP/TCP/Minecraft checks from Workers, the GitHub Actions workflow running on GitHub, and screen-reader/browser testing on real devices. Treat the security hardening as improvements, not a guarantee — review it yourself and add Cloudflare Access/WAF if `/admin` needs stronger protection.
+What was actually checked here: `node --check worker.js` and `node --check lib.js`, `npm test` (unit tests over pure logic, fixtures and renderers), local Node smoke tests of the Worker `fetch`/`scheduled` paths using an in-memory KV and stubs for network/sockets, and a headless-Chrome screenshot of the fake-data page. What was **not** checked: deployment to Cloudflare, real KV consistency/limits, real HTTP/TCP/Minecraft checks from Workers, the GitHub Actions workflow running on GitHub, and screen-reader/browser testing on real devices. Treat the security hardening as improvements, not a guarantee — review it yourself and add Cloudflare Access/WAF if `/admin` needs stronger protection.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## License
 

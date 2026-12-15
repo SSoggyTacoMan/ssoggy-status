@@ -19,7 +19,7 @@ test("default-style http, tcp and mc targets validate", () => {
   assert.equal(validateTarget({ id: "game", name: "Game", group: "Game", type: "tcp", host: "mc.example.com", port: 25565 }).ok, true);
   assert.equal(validateTarget({ id: "mc", name: "MC", group: "Game", type: "mc", host: "mc.example.com", port: 25565 }).ok, true);
   assert.equal(validateTarget({ ...base, url: "https://example.com/" }).ok, true, "type defaults to http");
-  assert.equal(validateTarget({ id: "v6", name: "V6", group: "G", type: "tcp", host: "2606:4700:4700::1111", port: 443 }).ok, true);
+  assert.equal(validateTarget({ id: "v6", name: "V6", group: "G", type: "tcp", host: "2001:db8::1", port: 443 }).ok, true);
 });
 
 test("unknown types, bad ids, names, groups and ports are refused", () => {
@@ -52,12 +52,20 @@ test("URL scheme, credentials and host checks refuse abuse", () => {
   assert.equal(validateTarget({ ...base, type: "mc", host: "10.0.0.2", port: 25565 }).ok, false);
   assert.equal(validateTarget({ ...base, type: "tcp", host: "http://example.com", port: 80 }).ok, false);
   assert.equal(validateTarget({ ...base, type: "tcp", host: "bad host!", port: 80 }).ok, false);
-  for (const host of ["example.com", "sub.example.com", "8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"]) {
+  for (const host of ["example.com", "sub.example.com", "192.0.2.8", "2001:db8::1", "::ffff:192.0.2.8"]) {
     assert.equal(isInternalHost(host), false, host);
     assert.equal(isValidHost(host), true, host);
   }
   assert.equal(isValidHost("-bad.example.com"), false);
   assert.equal(isValidHost("999.1.1.1"), false);
+});
+
+test("HTTP URLs accept bracketed non-internal IPv6 and still reject internal IPv6", () => {
+  assert.equal(validateTarget({ ...base, url: "https://[2001:db8::1]:8443/" }).ok, true);
+  for (const host of ["::1", "fd12:3456::1", "::ffff:10.0.0.1"]) {
+    const result = validateTarget({ ...base, url: `https://[${host}]/` });
+    assert.deepEqual(result, { ok: false, errors: ["url host must not be an internal or private address"] });
+  }
 });
 
 test("redirect policy: manual by default, cross-host needs explicit opt-in, internal always refused", () => {
@@ -107,9 +115,26 @@ test("validateConfig catches missing groups, duplicates, empty config and too ma
     type: "http",
     url: "https://example.com/",
   }));
+  const atLimit = many.slice(0, MAX_TARGETS);
+  assert.deepEqual(validateConfig(atLimit, ["Web"]), { ok: true, errors: [], validTargets: atLimit });
   const over = validateConfig(many, ["Web"]);
+  assert.deepEqual(over.validTargets, atLimit);
   assert.equal(over.ok, false);
   assert.match(over.errors.join(" "), new RegExp(`at most ${MAX_TARGETS}`));
+});
+
+test("config charges all possible HTTP redirect hops against its check budget", () => {
+  const redirecting = Array.from({ length: 13 }, (_, i) => ({
+    ...base, id: "redirect" + i, url: "https://example.com/", followRedirects: true,
+  }));
+  const ordinary = { ...base, url: "https://example.org/" };
+  const tcp = { ...base, id: "tcp", type: "tcp", host: "mc.example.com", port: 25565, followRedirects: true };
+  const atBudget = [...redirecting.slice(0, 12), ordinary, tcp];
+  assert.deepEqual(validateConfig(atBudget, ["Web"]), { ok: true, errors: [], validTargets: atBudget });
+  const over = validateConfig([...redirecting, ordinary, tcp], ["Web"]);
+  assert.equal(over.ok, false);
+  assert.match(over.errors.join(" "), /50 request check budget/);
+  assert.deepEqual(over.validTargets, atBudget);
 });
 
 test("shortErr maps errors to a fixed vocabulary and never echoes raw messages", () => {

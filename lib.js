@@ -537,7 +537,7 @@ export function validateTarget(t) {
         if (u.username || u.password) errors.push("url must not contain credentials");
         if (!u.hostname) errors.push("url must include a hostname");
         else if (isInternalHost(u.hostname)) errors.push("url host must not be an internal or private address");
-        else if (!isValidHost(u.hostname)) errors.push("url hostname is not valid");
+        else if (!isValidHost(u.hostname.startsWith("[") ? u.hostname.slice(1, -1) : u.hostname)) errors.push("url hostname is not valid");
       }
     }
   } else {
@@ -557,7 +557,9 @@ export function validateTarget(t) {
 
 export function validateConfig(targets, groups) {
   const errors = [];
-  let validTargets = [];
+  const validTargets = [];
+  const maxCheckRequests = 50;
+  let checkRequests = 0;
   if (!Array.isArray(targets) || targets.length === 0) errors.push("TARGETS must be a non-empty array");
   else if (targets.length > MAX_TARGETS) errors.push(`TARGETS must contain at most ${MAX_TARGETS} entries`);
   if (!Array.isArray(groups) || groups.length === 0) errors.push("GROUPS must be a non-empty array");
@@ -582,7 +584,16 @@ export function validateConfig(targets, groups) {
       }
       if (t && typeof t.group === "string" && !groupSet.has(t.group)) errs.push(`group "${t.group}" is not listed in GROUPS`);
       if (errs.length) errors.push(`targets[${i}]${label}: ${errs.join("; ")}`);
-      else validTargets.push(t);
+      else if (validTargets.length < MAX_TARGETS) {
+        // A redirect-following HTTP check can issue the initial request plus each hop.
+        const cost = (t.type ?? "http") === "http" && t.followRedirects === true ? 1 + MAX_REDIRECTS : 1;
+        if (checkRequests + cost > maxCheckRequests) {
+          errors.push(`targets[${i}]${label}: exceeds the ${maxCheckRequests} request check budget`);
+        } else {
+          validTargets.push(t);
+          checkRequests += cost;
+        }
+      }
     });
   }
   return { ok: errors.length === 0, errors, validTargets };
@@ -761,6 +772,7 @@ a:focus-visible{outline:2px solid color-mix(in srgb,var(--ok) 45%,transparent);o
 
 .notice{display:flex;gap:9px;align-items:flex-start;font-size:12px;padding:9px 11px;margin-bottom:14px;
   border:1px solid var(--line);border-left-width:2px;border-radius:var(--radius);color:var(--muted)}
+.notice[hidden]{display:none}
 .notice.info{border-left-color:var(--muted)}
 .notice.warn{border-left-color:var(--warn);color:var(--warn);background:color-mix(in srgb,var(--warn) 5%,transparent)}
 .notice.down{border-left-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 5%,transparent)}
@@ -937,8 +949,12 @@ function beatBars(entry) {
   return cells.join("");
 }
 
-function rowHtml(t, live, entry, now) {
-  const last = live || entry?.last || null;
+function latestResult(live, saved) {
+  if (!live) return saved ?? null;
+  return saved && saved.t >= live.t ? saved : live;
+}
+
+function rowHtml(t, last, entry, now) {
   const state = last ? (last.ok ? "up" : "down") : "unknown";
   const up = uptimeOf(entry);
   const avg = avgMs(entry);
@@ -946,9 +962,9 @@ function rowHtml(t, live, entry, now) {
   const failed = beats.filter((b) => !b.ok).length;
   const since = stateFor(entry, state, now);
 
-  const link = t.url
+  const link = (t.type ?? "http") === "http"
     ? `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${esc(t.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>`
-    : `<span>${esc(t.sub || t.host)}</span>`;
+    : `<span>${esc(t.host.includes(":") ? `[${t.host}]:${t.port}` : `${t.host}:${t.port}`)}</span>`;
 
   return `
       <details class="row" data-id="${esc(t.id)}">
@@ -1034,7 +1050,7 @@ export function renderPage({
   const eff = (targets || []).map((t) => effective(t, copy));
   const rows = eff.map((t) => {
     const entry = s[t.id] || null;
-    const last = live ? live[t.id] : entry?.last || null;
+    const last = latestResult(live?.[t.id], entry?.last);
     return { t, entry, live: last, state: last ? (last.ok ? "up" : "down") : "unknown" };
   });
   const b = bannerState(rows);
@@ -1066,7 +1082,7 @@ ${head("status", nonce, "Live status for everything I host.")}
   ${budgetNotice(budgetWarning)}
   ${configNoticePage(configErrors)}
   ${hasNotice ? `<div class="notice ${esc(nv.level)}"><span>${esc(nv.text)}</span></div>` : ""}
-  ${stale ? `<div class="notice warn" role="status"><span>Stale: saved history is missing, out of date, or KV is unavailable. Showing the last good data and live check results where available.</span></div>` : ""}
+  <div id="stale-notice" class="notice warn" role="status"${stale ? "" : " hidden"}><span>Stale: saved history is missing, out of date, or KV is unavailable. Showing the last good data and live check results where available.</span></div>
 
   <div class="banner ${b.cls}" id="banner" role="status" aria-live="polite">
     <i aria-hidden="true"></i>
@@ -1108,38 +1124,6 @@ const T = (t) => t ? new Date(t).toISOString().slice(11, 19) + " UTC" : "–";
 const STATE_UI = { up: ["✓", "Up"], down: ["✕", "Down"], unknown: ["–", "No data"] };
 function ago(t){ if(!t) return "never"; const s = Math.max(0, Math.round((Date.now()-t)/1000));
   return s < 60 ? s + "s ago" : s < 3600 ? Math.round(s/60) + "m ago" : Math.round(s/3600) + "h ago"; }
-function why(t){
-  const st = t.status, note = t.error || "";
-  if (!t.lastChecked) return "No check data yet — the next run fills this in.";
-  if (st === "up") {
-    if (t.type === "mc") {
-      const p = t.players ? t.players.online + "/" + t.players.max + " players" : "no player data";
-      return "Accepting connections. " + p + (t.version ? ", " + t.version : "") + ".";
-    }
-    if (t.type === "tcp") return "Port accepting connections in " + MS(t.ms) + ".";
-    if (t.code && t.code >= 400) return "Responding (HTTP " + t.code + ") — up, but the app wants auth or a different path.";
-    return "Responding normally" + (t.code ? " (HTTP " + t.code + ")" : "") + " in " + MS(t.ms) + ".";
-  }
-  if (t.type === "mc") {
-    if (/timeout/i.test(note)) return "No answer to the Minecraft handshake within 6s — server down, or the proxy in front is broken.";
-    if (/refused/i.test(note)) return "Connection refused — nothing is listening on that port.";
-    if (/dns/i.test(note)) return "DNS lookup failed — the hostname doesn't resolve.";
-    return "Minecraft check failed: " + (note || "unknown error") + ".";
-  }
-  if (t.type === "tcp") {
-    if (/timeout/i.test(note)) return "No TCP connection within 5s — the host is unreachable or filtered.";
-    if (/refused/i.test(note)) return "Connection refused — nothing is listening on that port.";
-    if (/dns/i.test(note)) return "DNS lookup failed — the hostname doesn't resolve.";
-    return "TCP check failed: " + (note || "unknown error") + ".";
-  }
-  if (/^HTTP 5\\d\\d/.test(note)) return note + " — Cloudflare reached the origin, but the app behind it is failing (crash, bad upstream, or TLS at the origin).";
-  if (/^HTTP 4\\d\\d/.test(note)) return note + " — the server answered, but not with the page (wrong host, removed route, or auth wall).";
-  if (/timeout/i.test(note)) return "No response within 7s — the server is unreachable or hanging.";
-  if (/dns/i.test(note)) return "DNS lookup failed — the hostname doesn't resolve.";
-  if (/tls/i.test(note)) return "TLS handshake failed — certificate or SNI mismatch at the origin.";
-  if (/refused/i.test(note)) return "Connection refused — nothing is listening on 443.";
-  return "Request failed: " + (note || "unknown error") + ".";
-}
 function beats(history){
   const b = (history || []).slice(-90), pad = Math.max(0, 90 - b.length);
   let html = "";
@@ -1174,6 +1158,7 @@ async function refresh(){
     const res = await fetch("/api/status", { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
+    document.getElementById("stale-notice").hidden = !data.stale;
     const byId = Object.fromEntries(data.targets.map(t => [t.id, t]));
     document.querySelectorAll(".row").forEach((row) => {
       const t = byId[row.dataset.id];
@@ -1196,7 +1181,7 @@ async function refresh(){
       if (pf){ const d = sinceFor(t.history, t.status);
         pf.textContent = d != null ? dur(d) + (t.status === "up" ? " up" : " down") : "–"; }
       const pw = row.querySelector('[data-f="p-why"]');
-      if (pw) pw.textContent = why(t);
+      if (pw && typeof t.explanation === "string") pw.textContent = t.explanation;
       const pl = row.querySelector('[data-f="p-last"]');
       if (pl) pl.textContent = t.lastChecked ? ago(t.lastChecked) + " · " + T(t.lastChecked) : "never";
     });
@@ -1406,7 +1391,7 @@ export function jsonPayload({ state, live, copy, targets, updatedAt, stale = fal
   const outTargets = (targets || []).map((t0) => {
     const t = effective(t0, copy);
     const entry = s[t.id] || null;
-    const last = (live && live[t.id]) || entry?.last || null;
+    const last = latestResult(live?.[t.id], entry?.last);
     const status = last ? (last.ok ? "up" : "down") : "unknown";
     rows.push({ t, entry, state: status });
     return {
@@ -1421,6 +1406,7 @@ export function jsonPayload({ state, live, copy, targets, updatedAt, stale = fal
       ms: last?.ms ?? null,
       code: last?.code ?? null,
       error: last?.note ?? null,
+      explanation: whyText(t, last),
       players: last?.players ?? null,
       version: last?.version ?? null,
       lastChecked: last?.t ?? null,
@@ -1472,12 +1458,14 @@ export function htmlHeaders(n, maxAge = 0) {
   };
 }
 
+const NON_HTML_CSP = "default-src 'none'; frame-ancestors 'none'";
+
 export function jsonHeaders({ cors = false } = {}) {
   return {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     ...(cors ? { "access-control-allow-origin": "*" } : {}),
-    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+    "content-security-policy": NON_HTML_CSP,
     ...baseHeaders(),
   };
 }
@@ -1485,6 +1473,7 @@ export function jsonHeaders({ cors = false } = {}) {
 export function textHeaders(extra = {}) {
   return {
     "content-type": "text/plain; charset=utf-8",
+    "content-security-policy": NON_HTML_CSP,
     "cache-control": "no-store",
     ...baseHeaders(),
     ...extra,

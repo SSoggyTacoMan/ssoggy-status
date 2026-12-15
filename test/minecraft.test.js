@@ -99,12 +99,24 @@ test("parseMc rejects wrong packet id, invalid JSON, null and truncated packets"
   assert.equal(parseMc(FIXTURE_MODERN.slice(0, FIXTURE_MODERN.length - 1)), null);
   assert.equal(parseMc(new Uint8Array(0)), null);
   assert.equal(parseMc("not bytes"), null);
-  // Declares a packet larger than the accepted maximum.
-  const huge = join(varint(MAX_MC_PACKET + 1), Uint8Array.from([0x00]));
-  assert.equal(parseMc(huge), null);
   // Declares a JSON string that runs past the declared packet end.
   const overrun = Uint8Array.from([0x05, 0x00, 0x04, 0x7b, 0x7d, 0x20, 0x20]);
   assert.equal(parseMc(overrun), null);
+});
+
+test("parseMc accepts the packet size limit and rejects a complete frame one byte over", () => {
+  function frame(size) {
+    // At these sizes the string length takes three VarInt bytes; the packet ID takes one.
+    const json = Buffer.from('{"description":"At the limit"}'.padEnd(size - 4));
+    return join(varint(size), join(Uint8Array.of(0), join(varint(json.length), json)));
+  }
+  assert.deepEqual(parseMc(frame(MAX_MC_PACKET)), {
+    players: null,
+    version: null,
+    motd: "At the limit",
+  });
+  const huge = frame(MAX_MC_PACKET + 1);
+  assert.equal(parseMc(huge), null);
 });
 
 test("motdText strips formatting codes and flattens descriptions", () => {

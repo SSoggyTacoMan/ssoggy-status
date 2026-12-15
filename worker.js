@@ -383,12 +383,11 @@ async function runAll(env, { persist = true } = {}) {
   let persistedOk = true;
   if (persist) {
     const loaded = await readState(env);
-    const base = loaded.ok ? loaded.state : mem.state || loaded.state || {};
-    const state = mergeRunIntoState(base, results, at);
-    mem.state = state;
+    const state = mergeRunIntoState({ ...loaded.state }, results, at);
     if (env.STATUS) {
       try {
         await env.STATUS.put(KV_KEY, JSON.stringify(state));
+        mem.state = state;
         persisted = true;
       } catch {
         persistedOk = false;
@@ -433,8 +432,11 @@ async function loginBlocked(env, ip) {
   if (!env.STATUS) return false;
   try {
     const v = await env.STATUS.get("rl:" + ip, "json");
-    if (v && typeof v === "object" && typeof v.n === "number" && v.n >= LOGIN_MAX) {
-      m.n = Math.max(m.n, LOGIN_MAX);
+    const readAt = Date.now();
+    if (v && typeof v.n === "number" && v.n >= LOGIN_MAX && Number.isFinite(v.resetAt) && v.resetAt > readAt) {
+      const local = memEntry(ip, readAt);
+      local.n = Math.max(local.n, LOGIN_MAX);
+      local.resetAt = v.resetAt;
       return true;
     }
   } catch {}
@@ -451,10 +453,12 @@ async function noteFailure(env, ip) {
   if (!env.STATUS) return;
   const mustPersist = m.n === 1 || m.n >= LOGIN_MAX || now - m.lastPersist >= 60_000;
   if (!mustPersist) return;
+  // KV requires at least 60 seconds until expiration. Keep the original deadline.
+  if (m.resetAt - now < 60_000) return;
   m.lastPersist = now;
   try {
     await env.STATUS.put("rl:" + ip, JSON.stringify({ n: m.n, resetAt: m.resetAt }), {
-      expirationTtl: LOGIN_WINDOW,
+      expiration: Math.ceil(m.resetAt / 1000),
     });
   } catch {}
 }
@@ -602,13 +606,11 @@ export default {
         if (!target) return notFound();
         const r = await runOne(target);
         const loaded = await readState(env);
-        const state = loaded.state;
-        record(state, r);
-        state.updated = state.updated || Date.now();
-        mem.state = state;
+        const state = record({ ...loaded.state }, r);
         if (env.STATUS) {
           try {
             await env.STATUS.put(KV_KEY, JSON.stringify(state));
+            mem.state = state;
           } catch {}
         }
         return json({ id: r.id, ok: r.ok, ms: r.ms, code: r.code, note: r.note });

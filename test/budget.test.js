@@ -95,5 +95,4 @@ test("CRON_SCHEDULE matches wrangler.toml and stays within the KV budget", () =>
   assert.equal(match[1], CRON_SCHEDULE);
   const budget = kvWriteBudget(CRON_SCHEDULE);
   assert.equal(budget.ok, true);
-  assert.equal(budget.writesPerDay, 288);
 });

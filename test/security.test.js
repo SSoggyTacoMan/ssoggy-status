@@ -168,6 +168,9 @@ test("response headers: CSP without unsafe-inline, frame-ancestors, nosniff, ref
   assert.equal("access-control-allow-origin" in jsonHeaders(), false);
 
   const t = textHeaders();
+  assert.equal(t["content-security-policy"], j["content-security-policy"]);
+  assert.equal(t["x-frame-options"], "DENY");
+  assert.equal(textHeaders({ "cache-control": "max-age=1", "content-security-policy": "default-src 'none'" })["content-security-policy"], "default-src 'none'");
   assert.equal(t["x-content-type-options"], "nosniff");
   assert.equal(t["referrer-policy"], "no-referrer");
   assert.equal(baseHeaders()["strict-transport-security"], "max-age=31536000");
